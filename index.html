@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Outa — La Vallée Perdue (Unity 6.7 URP 3D)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: radial-gradient(circle at 50% 35%, #233322 0%, #101610 65%, #070907 100%);
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      color: #f4ebd8;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #unity-container {
+      position: fixed; inset: 0; width: 100vw; height: 100vh;
+      display: flex; align-items: center; justify-content: center;
+    }
+    #unity-canvas {
+      width: 100%; height: 100%; display: block; background: #0d120d;
+      outline: none;
+    }
+    #loader-overlay {
+      position: fixed; inset: 0; z-index: 20;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 24px;
+      background: radial-gradient(circle at 50% 32%, rgba(40,56,34,0.92) 0%, rgba(14,18,13,0.98) 70%);
+      transition: opacity 0.45s ease;
+    }
+    #loader-overlay.hidden { opacity: 0; pointer-events: none; }
+    .card {
+      width: min(520px, 92vw);
+      background: linear-gradient(180deg, rgba(36,27,20,0.95), rgba(18,14,11,0.98));
+      border: 2px solid #d9a752;
+      border-radius: 18px;
+      padding: 28px 26px 24px;
+      box-shadow: 0 22px 60px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,235,175,0.25);
+      text-align: center;
+    }
+    .portrait {
+      width: 112px; height: 112px; margin: 0 auto 14px;
+      border-radius: 50%; object-fit: cover; display: block;
+      filter: drop-shadow(0 8px 18px rgba(0,0,0,0.55));
+    }
+    h1 {
+      font-size: clamp(22px, 4vw, 30px); font-weight: 800; letter-spacing: 0.04em;
+      color: #f3c15b; text-shadow: 0 2px 8px rgba(0,0,0,0.7);
+      margin-bottom: 6px;
+    }
+    .sub {
+      font-size: 13px; color: #d6cbb8; margin-bottom: 20px; line-height: 1.45;
+    }
+    .bar-wrap {
+      width: 100%; height: 18px; border-radius: 999px; overflow: hidden;
+      background: #14100d; border: 1.5px solid #9c7438;
+      box-shadow: inset 0 2px 6px rgba(0,0,0,0.7);
+      margin-bottom: 10px;
+    }
+    .bar-fill {
+      width: 0%; height: 100%;
+      background: linear-gradient(90deg, #c97f24 0%, #f5c354 55%, #66d99a 100%);
+      transition: width 0.15s linear;
+    }
+    .status {
+      font-size: 13px; font-weight: 600; color: #f6e7c8; min-height: 20px;
+    }
+    .controls {
+      margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(217,167,82,0.25);
+      font-size: 12px; color: #bfb49e; line-height: 1.55;
+    }
+    .controls b { color: #f3c15b; }
+    .err {
+      margin-top: 12px; color: #ff8e80; font-size: 13px; display: none;
+      background: rgba(120,24,18,0.35); border: 1px solid #d9534f; border-radius: 10px; padding: 10px;
+    }
+    #fs-btn {
+      position: fixed; bottom: 14px; right: 14px; z-index: 15;
+      background: rgba(24,18,14,0.82); color: #f3c15b;
+      border: 1.5px solid #c99744; border-radius: 10px;
+      padding: 8px 13px; font-size: 13px; font-weight: 700; cursor: pointer;
+      backdrop-filter: blur(6px);
+      transition: transform 0.12s ease, background 0.15s ease;
+    }
+    #fs-btn:hover { background: rgba(54,40,26,0.95); transform: translateY(-1px); }
+  </style>
+</head>
+<body>
+  <div id="unity-container">
+    <canvas id="unity-canvas" tabindex="-1"></canvas>
+  </div>
+
+  <div id="loader-overlay">
+    <div class="card">
+      <img class="portrait" src="portrait.png" alt="Outa" />
+      <h1>OUTA — LA VALLÉE PERDUE</h1>
+      <div class="sub">Unity 6.7 URP 3D • Ciel HDRI 2K Poly Haven • Terrain PBR • 29 Modèles 3D</div>
+      <div class="bar-wrap"><div class="bar-fill" id="bar-fill"></div></div>
+      <div class="status" id="status-text">Préparation du monde 3D...</div>
+      <div class="err" id="err-box"></div>
+      <div class="controls">
+        <b>ZQSD / Flèches</b> : Se déplacer &nbsp;•&nbsp; <b>Espace</b> : Sauter<br/>
+        <b>F / Clic</b> : Lancer la lance ou récolter &nbsp;•&nbsp; <b>E</b> : Bâtir un Totem 3D
+      </div>
+    </div>
+  </div>
+
+  <button id="fs-btn" title="Plein écran">⛶ Plein écran</button>
+
+  <script src="Build/WebGL.loader.js"></script>
+  <script>
+    const DATA_PARTS = [
+      "Build/WebGL.data.part0",
+      "Build/WebGL.data.part1",
+      "Build/WebGL.data.part2",
+      "Build/WebGL.data.part3"
+    ];
+    const TOTAL_EXPECTED = 258883799;
+
+    const canvas = document.getElementById("unity-canvas");
+    const overlay = document.getElementById("loader-overlay");
+    const barFill = document.getElementById("bar-fill");
+    const statusText = document.getElementById("status-text");
+    const errBox = document.getElementById("err-box");
+    const fsBtn = document.getElementById("fs-btn");
+
+    let unityInstanceRef = null;
+    fsBtn.addEventListener("click", () => {
+      if (unityInstanceRef) {
+        unityInstanceRef.SetFullscreen(1);
+      } else if (document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen();
+      }
+    });
+
+    function showError(msg) {
+      errBox.style.display = "block";
+      errBox.textContent = msg;
+      statusText.textContent = "Erreur de chargement";
+    }
+
+    async function fetchChunkedData() {
+      const loadedPerPart = new Array(DATA_PARTS.length).fill(0);
+      const updateProgress = () => {
+        const sum = loadedPerPart.reduce((a, b) => a + b, 0);
+        const ratio = Math.min(1, sum / TOTAL_EXPECTED);
+        const pct = Math.round(ratio * 72);
+        const mb = (sum / (1024 * 1024)).toFixed(1);
+        const totMb = (TOTAL_EXPECTED / (1024 * 1024)).toFixed(0);
+        barFill.style.width = pct + "%";
+        statusText.textContent = `Téléchargement du monde 3D Ultra : ${mb} / ${totMb} Mo (${Math.round(ratio * 100)} %)`;
+      };
+
+      const buffers = await Promise.all(DATA_PARTS.map(async (url, idx) => {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status} sur ${url}`);
+        if (!res.body || !res.body.getReader) {
+          const ab = await res.arrayBuffer();
+          loadedPerPart[idx] = ab.byteLength;
+          updateProgress();
+          return ab;
+        }
+        const reader = res.body.getReader();
+        const chunks = [];
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          loadedPerPart[idx] += value.byteLength;
+          updateProgress();
+        }
+        return new Blob(chunks);
+      }));
+
+      statusText.textContent = "Assemblage du monde 3D et démarrage Unity WebGL...";
+      barFill.style.width = "75%";
+      const combined = new Blob(buffers, { type: "application/octet-stream" });
+      return URL.createObjectURL(combined);
+    }
+
+    (async () => {
+      try {
+        const dataBlobUrl = await fetchChunkedData();
+        const config = {
+          dataUrl: dataBlobUrl,
+          frameworkUrl: "Build/WebGL.framework.js.unityweb",
+          codeUrl: "Build/WebGL.wasm.unityweb",
+          streamingAssetsUrl: "StreamingAssets",
+          companyName: "BenjaminAlloo",
+          productName: "Outa — La Vallee Perdue",
+          productVersion: "0.1.0",
+          matchWebGLToCanvasSize: true,
+        };
+
+        const instance = await createUnityInstance(canvas, config, (progress) => {
+          const pct = Math.round(75 + progress * 25);
+          barFill.style.width = pct + "%";
+          statusText.textContent = `Initialisation du moteur Unity 3D... ${Math.round(progress * 100)} %`;
+        });
+
+        unityInstanceRef = instance;
+        URL.revokeObjectURL(dataBlobUrl);
+        barFill.style.width = "100%";
+        statusText.textContent = "Prêt !";
+        overlay.classList.add("hidden");
+        setTimeout(() => overlay.remove(), 550);
+      } catch (e) {
+        console.error(e);
+        showError("Impossible de lancer WebGL : " + (e && e.message ? e.message : e));
+      }
+    })();
+  </script>
+</body>
+</html>
